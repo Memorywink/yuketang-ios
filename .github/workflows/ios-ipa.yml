@@ -91,13 +91,18 @@ jobs:
             gh release create "$TAG" "$ASSET" --title "雨课堂助手 iOS v0.1.5（重写版 · 未签名 IPA）" --notes "由 Android 版对应的 Python 核心重写为 Toga 界面，经 Briefcase 生成 Xcode 工程后在 GitHub Actions macOS 云主机上用 Xcode 归档打包的未签名 IPA。安装需自行用 AltStore / Sideloadly / 爱思助手等工具自签。"
           fi
 
-      - name: Publish build logs
+      - name: Report logs
         if: always()
         run: |
           cd "$RUNNER_TEMP"
-          touch create.log xcodebuild.log xcodebuild_list.log
-          TAG="ci-logs"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "CI logs" --notes "每次构建的日志，用于排查问题"
-          for f in create.log xcodebuild.log xcodebuild_list.log; do
-            gh release upload "$TAG" "$f" --clobber
+          for f in create.log xcodebuild_list.log xcodebuild.log; do
+            if [ -s "$f" ]; then
+              echo "=== $f (tail) ==="
+              tail -n 30 "$f"
+              tail -n 14 "$f" | while IFS= read -r line; do
+                line="${line//%/%25}"
+                line="${line//$'\r'/}"
+                echo "::error title=${f}::${line:0:900}"
+              done
+            fi
           done

@@ -42,19 +42,20 @@ jobs:
           python3 -m pip install briefcase
           briefcase --version
           python3 --version
-          xcodebuild -version
 
-      - name: Select Xcode 26
+      - name: Check Xcode and SDKs
         run: |
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR"
+          xcode-select -p
           ls /Applications | grep -i '^xcode' || true
-          for p in /Applications/Xcode_26*.app; do
-            if [ -d "$p" ]; then
-              sudo xcode-select -s "$p"
-              break
-            fi
-          done
           xcodebuild -version
-          swift --version | head -2
+          xcodebuild -showsdks 2>&1 | head -40 || true
+          echo "::notice title=xcode::$(xcodebuild -version | tr '\n' ' ') | $(xcode-select -p)"
+          if ! xcodebuild -showsdks 2>/dev/null | grep -q 'iphoneos'; then
+            echo "::warning title=xcode::iphoneos SDK missing, downloading iOS platform"
+            xcodebuild -downloadPlatform iOS 2>&1 | tail -20 || true
+            xcodebuild -showsdks 2>&1 | head -40 || true
+          fi
 
       - name: Briefcase create iOS
         run: |

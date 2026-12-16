@@ -1,0 +1,33 @@
+[tool.briefcase]
+project_name = "Yuketang Helper iOS"
+bundle = "cn.yuketang.runner"
+version = "0.1.5"
+url = "https://github.com/thuhollow2/yuketang"
+license.file = "LICENSE"
+author = "thuhollow2"
+author_email = "thuhollow2@users.noreply.github.com"
+
+[tool.briefcase.app.yuketanghelper]
+formal_name = "YuketangHelper"
+description = "雨课堂助手 iOS 版（由 Android 版重写）"
+long_description = """雨课堂助手 iOS 版：在 iPhone 上运行上游 yuketang 的 Python 核心逻辑，
+提供账号启停、通知/模型开关、JSON 配置编辑、运行日志、运行文件浏览与扫码登录二维码预览。"""
+sources = ["src/yuketanghelper"]
+test_sources = []
+requires = [
+    "toga",
+    "pillow==11.0.0",
+    "requests",
+    "pytz",
+    "websockets>=13.1",
+    "qrcode",
+    "pypdf",
+    "tinytag",
+]
+icon = "src/yuketanghelper/resources/yuketanghelper"
+splash_background_color = "#F5F7FB"
+
+[tool.briefcase.app.yuketanghelper.iOS]
+info."CFBundleDisplayName" = "雨课堂助手"
+info."UIFileSharingEnabled" = true
+info."LSSupportsOpeningDocumentsInPlace" = true

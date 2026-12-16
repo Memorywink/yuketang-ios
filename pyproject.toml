@@ -1,11 +1,13 @@
 [tool.briefcase]
-project_name = "Yuketang Helper iOS"
+project_name = "yuketang-helper-ios"
 bundle = "cn.yuketang.runner"
 version = "0.1.5"
 url = "https://github.com/thuhollow2/yuketang"
-license.file = "LICENSE"
-author = "thuhollow2"
-author_email = "thuhollow2@users.noreply.github.com"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "thuhollow2", email = "thuhollow2@users.noreply.github.com"},
+]
 
 [tool.briefcase.app.yuketanghelper]
 formal_name = "YuketangHelper"

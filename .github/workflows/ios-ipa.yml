@@ -1,4 +1,5 @@
 name: Build iOS IPA
+# macOS 26 runner ships Xcode 26 (required by Briefcase 0.4.x)
 
 on:
   workflow_dispatch:
@@ -42,6 +43,7 @@ jobs:
           python3 -m pip install briefcase
           briefcase --version
           python3 --version
+          xcodebuild -version
 
       - name: Check Xcode and SDKs
         run: |
@@ -85,6 +87,19 @@ jobs:
               echo "::error title=xcodebuild::${line:0:900}"
             done
           tail -n 25 "$RUNNER_TEMP/xcodebuild.log"
+          if grep -q "following build commands failed" "$RUNNER_TEMP/xcodebuild.log"; then
+            LN=$(grep -n "Command PhaseScriptExecution failed" "$RUNNER_TEMP/xcodebuild.log" | head -1 | cut -d: -f1)
+            if [ -n "$LN" ]; then
+              START=$((LN > 40 ? LN - 40 : 1))
+              echo "::error title=ctx::phase script output lines $START-$LN"
+              sed -n "${START},${LN}p" "$RUNNER_TEMP/xcodebuild.log" | while IFS= read -r line; do
+                clean=$(printf '%s' "$line" | sed 's/^[[:space:]]*//' | tr -d '\r')
+                [ -n "$clean" ] || continue
+                clean="${clean//%/%25}"
+                echo "::error title=ctx::${clean:0:700}"
+              done
+            fi
+          fi
 
       - name: Package IPA
         run: |

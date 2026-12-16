@@ -75,10 +75,15 @@ jobs:
           cat "$RUNNER_TEMP/xcodebuild_list.log"
           SCHEME=$(python3 -c "import json,sys;t=open(sys.argv[1],encoding='utf-8').read();i=t.find('{');d=json.loads(t[i:]);print(d['project']['schemes'][0])" "$RUNNER_TEMP/xcodebuild_list.log" 2>/dev/null || echo "YuketangHelper")
           echo "SCHEME=$SCHEME"
+          echo "::notice title=project::PROJ=$PROJ SCHEME=$SCHEME"
           xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
-            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | tail -40
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | grep -aE "error:|fatal error|BUILD FAILED|following build commands failed|Command .* failed|exit code|No such file|not found|Signing for|requires a development team" | head -n 24 | while IFS= read -r line; do
+              line="${line//%/%25}"
+              echo "::error title=xcodebuild::${line:0:900}"
+            done
+          tail -n 25 "$RUNNER_TEMP/xcodebuild.log"
 
       - name: Package IPA
         run: |
@@ -110,14 +115,12 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP"
-          for f in create.log xcodebuild_list.log xcodebuild.log; do
-            if [ -s "$f" ]; then
-              echo "=== $f (tail) ==="
-              tail -n 30 "$f"
-              tail -n 14 "$f" | while IFS= read -r line; do
-                line="${line//%/%25}"
-                line="${line//$'\r'/}"
-                echo "::error title=${f}::${line:0:900}"
-              done
-            fi
+          for f in xcodebuild.log xcodebuild_list.log create.log; do
+            [ -s "$f" ] || continue
+            echo "=== $f ==="
+            grep -aE "error:|fatal|Traceback|BriefcaseCommandError|BUILD FAILED|failed|Failed|Unknown|unrecognized" "$f" | tail -n 10 | while IFS= read -r line; do
+              line="${line//%/%25}"
+              line="${line//$'\r'/}"
+              echo "::error title=${f}::${line:0:900}"
+            done
           done

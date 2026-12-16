@@ -93,7 +93,7 @@ jobs:
             LN=$(grep -n "Command PhaseScriptExecution failed" "$LOG" | head -1 | cut -d: -f1)
             if [ -n "$LN" ]; then
               START=$((LN > 45 ? LN - 45 : 1))
-              sed -n "${START},${LN}p" "$LOG" | tac | sed -n '1,30p' | tac | while IFS= read -r line; do
+              sed -n "${START},${LN}p" "$LOG" | while IFS= read -r line; do
                 clean=$(printf '%s' "$line" | sed 's/^[[:space:]]*//' | tr -d '\r')
                 [ -n "$clean" ] || continue
                 clean="${clean//%/%25}"

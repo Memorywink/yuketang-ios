@@ -1,0 +1,113 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Assemble app sources
+        run: |
+          set -euo pipefail
+          mkdir -p src/yuketanghelper/resources
+          cp tools/app.py tools/runner.py tools/freetype.py tools/__init__.py tools/__main__.py src/yuketanghelper/
+          curl -fL --retry 3 -o upstream.tar.gz https://codeload.github.com/thuhollow2/yuketang/tar.gz/refs/heads/main
+          mkdir -p upstream
+          tar xzf upstream.tar.gz -C upstream --strip-components=1
+          cp upstream/yuketang.py upstream/util.py upstream/send.py upstream/llm.py upstream/draw.py upstream/msyh.ttc src/yuketanghelper/
+          cp upstream/app/src/main/python/config.json src/yuketanghelper/config.json
+          cp upstream/LICENSE LICENSE
+          python3 -m pip install --quiet pillow
+          python3 tools/make_icon.py
+          ls -la src/yuketanghelper | head -30
+
+      - name: Install Briefcase
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install briefcase
+          briefcase --version
+          python3 --version
+          xcodebuild -version
+
+      - name: Briefcase create iOS
+        run: |
+          set -o pipefail
+          briefcase create iOS -v 2>&1 | tee "$RUNNER_TEMP/create.log"
+
+      - name: Inspect generated project
+        run: |
+          find build -maxdepth 6 -name "*.xcodeproj" -print
+          find build -maxdepth 6 -type d | head -80
+
+      - name: Xcode archive
+        run: |
+          set -o pipefail
+          PROJ=$(find build -maxdepth 6 -name "*.xcodeproj" -type d | head -1)
+          echo "PROJ=$PROJ"
+          xcodebuild -list -json -project "$PROJ" > "$RUNNER_TEMP/xcodebuild_list.log" 2>&1 || true
+          cat "$RUNNER_TEMP/xcodebuild_list.log"
+          SCHEME=$(python3 - "$RUNNER_TEMP/xcodebuild_list.log" <<'PY'
+import json, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+start = text.find("{")
+try:
+    data = json.loads(text[start:])
+    print(data["project"]["schemes"][0])
+except Exception:
+    print("YuketangHelper")
+PY
+          )
+          echo "SCHEME=$SCHEME"
+          xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | tail -40
+
+      - name: Package IPA
+        run: |
+          APP=$(find "$RUNNER_TEMP/App.xcarchive/Products/Applications" -maxdepth 1 -name "*.app" | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          rm -rf "$RUNNER_TEMP/Payload"
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          cd "$RUNNER_TEMP"
+          zip -qry yuketang-helper-v0.1.5-ios-unsigned.ipa Payload
+          ls -la yuketang-helper-v0.1.5-ios-unsigned.ipa
+
+      - name: Publish IPA release
+        run: |
+          cd "$RUNNER_TEMP"
+          TAG="ios-v0.1.5"
+          ASSET="yuketang-helper-v0.1.5-ios-unsigned.ipa"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET" --clobber
+          else
+            gh release create "$TAG" "$ASSET" --title "雨课堂助手 iOS v0.1.5（重写版 · 未签名 IPA）" --notes "由 Android 版对应的 Python 核心重写为 Toga 界面，经 Briefcase 生成 Xcode 工程后在 GitHub Actions macOS 云主机上用 Xcode 归档打包的未签名 IPA。安装需自行用 AltStore / Sideloadly / 爱思助手等工具自签。"
+          fi
+
+      - name: Publish build logs
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          touch create.log xcodebuild.log xcodebuild_list.log
+          TAG="ci-logs"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "CI logs" --notes "每次构建的日志，用于排查问题"
+          for f in create.log xcodebuild.log xcodebuild_list.log; do
+            gh release upload "$TAG" "$f" --clobber
+          done

@@ -69,6 +69,14 @@ jobs:
           find build -maxdepth 6 -name "*.xcodeproj" -print
           find build -maxdepth 6 -type d | head -80
 
+      - name: Patch Python support script for unsigned build
+        run: |
+          for f in $(find build -name utils.sh); do
+            echo "Patching $f"
+            perl -pi -e 's#^(\s*)/usr/bin/codesign .*$#${1}true#' "$f"
+            grep -n "codesign\|Signing framework" "$f" || true
+          done
+
       - name: Xcode archive
         run: |
           PROJ=$(find build -maxdepth 6 -name "*.xcodeproj" -type d | head -1)

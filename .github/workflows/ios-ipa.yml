@@ -71,35 +71,38 @@ jobs:
 
       - name: Xcode archive
         run: |
-          set -o pipefail
           PROJ=$(find build -maxdepth 6 -name "*.xcodeproj" -type d | head -1)
           echo "PROJ=$PROJ"
           xcodebuild -list -json -project "$PROJ" > "$RUNNER_TEMP/xcodebuild_list.log" 2>&1 || true
-          cat "$RUNNER_TEMP/xcodebuild_list.log"
           SCHEME=$(python3 -c "import json,sys;t=open(sys.argv[1],encoding='utf-8').read();i=t.find('{');d=json.loads(t[i:]);print(d['project']['schemes'][0])" "$RUNNER_TEMP/xcodebuild_list.log" 2>/dev/null || echo "YuketangHelper")
-          echo "SCHEME=$SCHEME"
           echo "::notice title=project::PROJ=$PROJ SCHEME=$SCHEME"
+          set +e
           xcodebuild -project "$PROJ" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" archive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" \
-            2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | grep -aE "error:|fatal error|BUILD FAILED|following build commands failed|Command .* failed|exit code|No such file|not found|Signing for|requires a development team" | head -n 24 | while IFS= read -r line; do
-              line="${line//%/%25}"
-              echo "::error title=xcodebuild::${line:0:900}"
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1
+          RC=$?
+          set -e
+          echo "xcodebuild exit=$RC"
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          if [ "$RC" -ne 0 ]; then
+            grep -aE "error:|fatal error|BUILD FAILED|following build commands failed|Command .* failed|No such file|not found|requires a development team|Sandbox:|denied|Permission denied" "$LOG" | sed -n '1,12p' | while IFS= read -r line; do
+              clean=$(printf '%s' "$line" | tr -d '\r'); clean="${clean//%/%25}"
+              echo "::error title=err::${clean:0:800}"
             done
-          tail -n 25 "$RUNNER_TEMP/xcodebuild.log"
-          if grep -q "following build commands failed" "$RUNNER_TEMP/xcodebuild.log"; then
-            LN=$(grep -n "Command PhaseScriptExecution failed" "$RUNNER_TEMP/xcodebuild.log" | head -1 | cut -d: -f1)
+            LN=$(grep -n "Command PhaseScriptExecution failed" "$LOG" | head -1 | cut -d: -f1)
             if [ -n "$LN" ]; then
-              START=$((LN > 40 ? LN - 40 : 1))
-              echo "::error title=ctx::phase script output lines $START-$LN"
-              sed -n "${START},${LN}p" "$RUNNER_TEMP/xcodebuild.log" | while IFS= read -r line; do
+              START=$((LN > 45 ? LN - 45 : 1))
+              sed -n "${START},${LN}p" "$LOG" | tac | sed -n '1,30p' | tac | while IFS= read -r line; do
                 clean=$(printf '%s' "$line" | sed 's/^[[:space:]]*//' | tr -d '\r')
                 [ -n "$clean" ] || continue
                 clean="${clean//%/%25}"
-                echo "::error title=ctx::${clean:0:700}"
+                echo "::error title=ctx::${clean:0:600}"
               done
             fi
+            exit 1
           fi
+          tail -n 15 "$LOG"
 
       - name: Package IPA
         run: |
